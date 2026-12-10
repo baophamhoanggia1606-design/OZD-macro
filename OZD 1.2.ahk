@@ -8,6 +8,7 @@ InstallResources()
 CoordMode "Mouse", "Client"
 CoordMode "Pixel", "Client"
 trainInterval := 40
+macroButtonDown := false
 running := false
 waiting := ""
 locked := Map()
@@ -152,15 +153,19 @@ StartGame(*) {
         locked["rebirth"] := A_TickCount
     running := true
     status.Text := "Đang chạy"
-    SetTimer TrainPulse, trainInterval, 1
+    SetTimer TrainPulse, trainInterval, 0
     SetTimer Monitor, 600
 }
 StopGame(*) {
-    global running
+    global running, macroButtonDown
     ToolTip()
     running := false
     SetTimer TrainPulse, 0
     SetTimer Monitor, 0
+    if macroButtonDown {
+        SendEvent "{LButton up}"
+        macroButtonDown := false
+    }
     status.Text := "Đã tạm dừng"
 }
 ResetGame(*) {
@@ -190,6 +195,7 @@ F9::ExitApp
 #HotIf WinActive("ahk_exe RobloxPlayerBeta.exe") || WinActive("ahk_id " panel.Hwnd)
 F1::StartGame()
 F2::StopGame()
+#HotIf running || waiting != "" || WinActive("ahk_exe RobloxPlayerBeta.exe") || WinActive("ahk_id " panel.Hwnd)
 F3::ResetGame()
 #HotIf WinActive("ahk_exe RobloxPlayerBeta.exe")
 F8::running ? StopGame() : StartGame()
@@ -410,37 +416,50 @@ TrainingVisible(&x,&y) {
     return true
 }
 PressGame(x,y,mode) {
+    global macroButtonDown
     hwnd := WinActive("ahk_exe RobloxPlayerBeta.exe")
     if !running || !modes[mode] || !hwnd
         return false
-    Critical "On"
+    Thread "NoTimers", true
     try {
+        if mode = "train" {
+            if waiting != "" || !running || !modes["train"] || !WinActive(hwnd)
+                return false
+            SetMouseDelay -1
+        }
         MouseMove x,y,0
         if mode = "rebirth" {
             Sleep 35
-            if !WinActive("ahk_id " hwnd)
+            if !running || !WinActive("ahk_id " hwnd)
                 return false
             SendMode "Event"
             MouseMove 4,1,0,"R"
             Sleep 35
-            if !WinActive("ahk_id " hwnd)
+            if !running || !WinActive("ahk_id " hwnd)
                 return false
             MouseMove -4,-1,0,"R"
         }
         if mode != "train"
             Sleep 75
+        Critical "On"
         if !running || !modes[mode] || !WinActive("ahk_id " hwnd)
             return false
         try {
+            macroButtonDown := true
             SendEvent "{LButton down}"
+            Critical "Off"
             Sleep mode = "train" ? 25 : 85
         } finally {
-            SendEvent "{LButton up}"
+            if macroButtonDown {
+                SendEvent "{LButton up}"
+                macroButtonDown := false
+            }
         }
     } finally {
         Critical "Off"
+        Thread "NoTimers", false
     }
-    return true
+    return running
 }
 SavedDialogRebirth(&x,&y) {
     return IniRead("positions.ini","rebirth","location","entry") = "dialog"
