@@ -1,5 +1,6 @@
 ﻿#Requires AutoHotkey v2.0
 #SingleInstance Force
+try DllCall("User32\SetThreadDpiAwarenessContext","Ptr",-4,"Ptr")
 dataDir := EnvGet("LOCALAPPDATA") "\RobloxLuyen"
 DirCreate dataDir
 SetWorkingDir dataDir
@@ -12,7 +13,8 @@ waiting := ""
 locked := Map()
 modes := Map()
 switches := Map()
-device := IniRead("positions.ini","settings","device","PC")
+defaultDevice := A_ScreenWidth = 1920 && A_ScreenHeight = 1080 ? "Laptop" : "PC"
+device := IniRead("positions.ini","settings","device",defaultDevice)
 if device != "Laptop"
     device := "PC"
 panel := Gui(, "OZD 1.1")
@@ -204,10 +206,32 @@ GameRect(&left,&top,&w,&h) {
         return false
     }
 }
+; Coordinates from the 1919 x 1009 game client, excluding the 23 px title bar.
+LaptopButton(asset,w,h,&x,&y) {
+    static buttons := Map(
+        "train", [960,691, [[1002,923,0xB8382D,22],[1124,924,0xB8382D,22]]],
+        "birthBtn", [772,936, [[684,920,0xBE9948,58],[850,920,0xBE9948,58],[1124,924,0xB8382D,24]]],
+        "birthModal", [960,700, [[836,677,0xBD9944,60],[1100,720,0xBD9944,60],[1060,276,0x4593DD,25],[1319,276,0xCA352E,25]]],
+        "watch", [480,813, [[395,804,0xB04F25,23],[565,826,0xB04F25,23]]])
+    if !buttons.Has(asset)
+        return false
+    button := buttons[asset]
+    for sample in button[3] {
+        color := PixelGetColor(Round(sample[1]*w/1919),Round(sample[2]*h/1009))
+        for shift in [16,8,0] {
+            if Abs(((color>>shift)&255)-((sample[3]>>shift)&255)) > sample[4]
+                return false
+        }
+    }
+    x := Round(button[1]*w/1919), y := Round(button[2]*h/1009)
+    return true
+}
 LaptopFind(asset,&x,&y) {
     static layout := Map("watch",[432,804,96,20],"train",[863,681,240,22],"stop",[1039,927,49,20],"closeAd",[1502,215,22,21],"playing",[1507,755,18,20],"rushOn",[464,804,33,21],"birthBtn",[748,925,81,21],"birthModal",[904,685,112,30],"closeBirth",[1338,273,54,21],"headerBirth",[495,266,113,29])
     if !layout.Has(asset) || !GameRect(&sx,&sy,&w,&h)
         return false
+    if LaptopButton(asset,w,h,&x,&y)
+        return true
     r := layout[asset], scale := Min(w/1919,h/1009)
     cx := Round((r[1]+r[3]/2)*w/1919), cy := Round((r[2]+r[4]/2)*h/1009)
     l := Max(0,cx-Round(r[3]*scale/2+w*.05)), t := Max(0,cy-Round(r[4]*scale/2+h*.065))
@@ -456,24 +480,11 @@ Tick() {
     global waiting, running, locked
     if InStr(waiting,"birth") {
         if TrainingVisible(&x,&y) {
-    if device = "Laptop" {
-        if LaptopFind("train",&x,&y)
-            return true
-        if LaptopFind("stop",&x,&y) && GameRect(&sx,&sy,&w,&h) && Abs(x-w*.554)<w*.025 {
-            x := Round(w*.5), y := Round(h*.68)
-            return true
-        }
-        return false
-    }
             waiting := ""
             if locked.Has("rebirth")
                 locked.Delete("rebirth")
         } else {
             if A_TickCount - locked["rebirth"] >= 900 && ReadRebirthStep(&x,&y,&seen) {
-    if device = "Laptop" && LaptopFind("birthModal",&x,&y) {
-        seen := 2
-        return true
-    }
                 if PressGame(x,y,"rebirth") && running && waiting != "" {
                     waiting := seen = 3 ? "birthMenu" : (seen = 2 ? "birthConfirm" : "birthReturn")
                     locked["rebirth"] := A_TickCount
