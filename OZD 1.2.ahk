@@ -7,7 +7,7 @@ SetWorkingDir dataDir
 InstallResources()
 CoordMode "Mouse", "Client"
 CoordMode "Pixel", "Client"
-trainInterval := 40
+trainInterval := 55
 macroButtonDown := false
 running := false
 waiting := ""
@@ -132,7 +132,7 @@ ToggleMode(k,*) {
     modes[k] := !modes[k]
     IniWrite Integer(modes[k]), "positions.ini","modes",k
     PaintSwitch(k)
-    if !modes[k] && ((k = "ad" && (waiting = "ad" || waiting = "closing")) || (k = "rebirth" && InStr(waiting,"birth")))
+    if !modes[k] && ((k = "ad" && (waiting = "adReady" || waiting = "ad" || waiting = "closing")) || (k = "rebirth" && InStr(waiting,"birth")))
         waiting := ""
     if locked.Has(k)
         locked.Delete(k)
@@ -235,7 +235,7 @@ LaptopButton(asset,w,h,&x,&y) {
     return true
 }
 LaptopFind(asset,&x,&y) {
-    static layout := Map("watch",[432,804,96,20],"train",[863,681,240,22],"stop",[1039,927,49,20],"closeAd",[1502,215,22,21],"playing",[1507,755,18,20],"rushOn",[464,804,33,21],"birthBtn",[748,925,81,21],"birthModal",[904,685,112,30],"closeBirth",[1338,273,54,21],"headerBirth",[495,266,113,29])
+    static layout := Map("finished",[1482,755,45,36],"watch",[432,804,96,20],"train",[863,681,240,22],"stop",[1039,927,49,20],"closeAd",[1502,215,22,21],"playing",[1507,755,18,20],"rushOn",[464,804,33,21],"birthBtn",[748,925,81,21],"birthModal",[904,685,112,30],"closeBirth",[1338,273,54,21],"headerBirth",[495,266,113,29])
     if !layout.Has(asset) || !GameRect(&sx,&sy,&w,&h)
         return false
     if LaptopButton(asset,w,h,&x,&y)
@@ -256,7 +256,9 @@ LaptopFind(asset,&x,&y) {
 LaptopFinished() {
     if LaptopFind("playing",&x,&y) || !GameRect(&sx,&sy,&w,&h)
         return false
-    ; Laptop end-frame inferred from the PC play icon and the laptop progress bar.
+    if LaptopFind("finished",&x,&y)
+        return true
+    ; Fallback inferred from the PC play icon and the laptop progress bar.
     scale := Min(w/2558,h/1410)
     pw := Max(5,Round(18*scale)), ph := Max(5,Round(19*scale))
     if !ImageSearch(&px,&py,Round(.69*w),Round(.65*h),Round(.89*w),Round(.85*h),
@@ -536,12 +538,12 @@ Tick() {
     }
     adUnavailable := modes["ad"] && (FindPreset("nextAd",0.12,0.70,0.32,0.89,54,10,&x,&y)
         || FindPreset("rushOn",0.12,0.70,0.32,0.89,19,11,&x,&y))
-    if waiting = "ad" || waiting = "closing" {
+    if waiting = "adReady" || waiting = "ad" || waiting = "closing" {
         ; Allow the player time to open before treating visible HUD as a return.
         if !locked.Has("ad")
             locked["ad"] := A_TickCount
         elapsed := A_TickCount - locked["ad"]
-        if elapsed < 1200
+        if elapsed < 1000
             return
         if Locate("done",&x,&y) {
             if (waiting = "closing" || AdFinished()) && PressGame(x,y,"ad") {
@@ -550,12 +552,23 @@ Tick() {
             }
             return
         }
-        if !adUnavailable && !TrainingVisible(&tx,&ty) && !Locate("rebirth",&x,&y)
-            && !(elapsed >= 8000 && Locate("ad",&x,&y))
-            return
-        waiting := ""
-        if adUnavailable
+        if waiting != "closing" && !adUnavailable && Locate("ad",&x,&y) {
+            if modes["rebirth"] && Locate("rebirth",&rx,&ry) {
+                waiting := ""
+                locked.Delete("ad")
+            } else {
+                if PressGame(x,y,"ad") && running && modes["ad"] && waiting != "" {
+                    waiting := "ad", locked["ad"] := A_TickCount
+                    status.Text := "Đã bấm WATCH AD · Đang chờ video."
+                }
+                return
+            }
+        } else {
+            if !adUnavailable && !TrainingVisible(&tx,&ty) && !Locate("rebirth",&x,&y)
+                return
+            waiting := ""
             locked.Delete("ad")
+        }
     }
     if adUnavailable && locked.Has("ad")
         locked.Delete("ad")
@@ -575,15 +588,18 @@ Tick() {
         } else
             found := Locate(name,&x,&y)
         if found && running && WinActive("ahk_exe RobloxPlayerBeta.exe") {
-            if !locked.Has(name) || (name = "ad" && A_TickCount - locked[name] >= 8000) {
-                waiting := name = "ad" ? "ad" : "birthModal"
+            if !locked.Has(name) {
+                if name = "ad" {
+                    waiting := "adReady", locked["ad"] := A_TickCount
+                    status.Text := "Tạm ngừng luyện 1 giây trước khi bấm WATCH AD."
+                    return
+                }
+                waiting := "birthModal"
                 if !PressGame(x,y,name) {
                     waiting := ""
                     return
                 }
                 locked[name] := A_TickCount
-                if name = "ad"
-                    status.Text := "Đã bấm WATCH AD · Đang chờ video."
                 return
             }
         } else if name = "rebirth" && locked.Has(name)
@@ -593,6 +609,7 @@ Tick() {
 
 }
 InstallResources() {
+    WriteResource("lap-finished.png","iVBORw0KGgoAAAANSUhEUgAAAC0AAAAkCAIAAACSdyQFAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAARFSURBVFhHxZdNSGpbFMfP197nw3MSKmvUKAePSnxhDRo5i4igkZOSIN6owEFggyDCQXhD7byn0gmhD5Cgpo2jSYE0CYLCWYOaFBRCUX523A9atJ95tXeFq/0GctSla+3/Wfu/12GYZsK+wzAMz/OiKCKEqiNaAM/z9BqqYRiG47j/IloDrF4QhLa2NovFAh/Kslwd12zm5uZcLheoghASRfEbxGAY5unp6eDgYGxsDMRACCmK8g16EEJM07y6ugoEAk6nE2Nc2SitgxBSKBSKxWImkzk8PPR4PB0dHfCVqqqapgmCwLKsIAiVHf37yWQypmkSQt7eub29jUQig4ODnZ2dECDLMkKI47jm7udyuZzL5bLZLHknn8/f3NxcXFx4vV6HwyFJEoSxLNvc/oX0xWIxm83m83nTNMvlcqlUSqfTu7u7brcb7MRisQiCUP3j3wjUQSmXy6Zpvr29EUJOTk48Ho/FYsEYq6ra3P4ol8uFQqFUKlFhisUiIWRvb292dra3t1dRFNg+zb0vz8/PUMHr6yvclFQqtby87HQ6wVEEQeA4jmXZ5vYpIYSKcX9/n0wmx8fH29raQABQAiGEMW6uqby8vEBbnJ2d+Xy+np6eb/Ox6+trwzBGR0e7u7s1TaN7taUcHR35/X673Q5vwSea25I1cbvdNpsN+lHTNKjgG+qArPwHsDuqI1oAHGNwkiGEeJ7nOK651lkTOmqoqmq1WqECURSr41qALMuKosC1KIqyLNe9NfAFz/MgIHyoKAp4vqZpsAJwm4bA7zAM097eDnWAidUGWgkMThRFSC9JElgvbDY68TYEVM8wDPwVxpgurzZUK1g0VGa1WqlCdKRrCFgPXcZXFUAR0NgIoUq/kySJ53mY5ECq6jz/B5UQ3sKS6vo6BHEchzGGwjHGNptN0zToDzr4f0ryC3R1ddHEPM9LksSybF1rn5mZ8Xq9f32wuLiYTCaPj4/39/eXlpbm5+f9fr/P56MBv87ExETlDAwXdf1D1/VwOLyxsbG+vm4Yxvn5eS6XI4TkcrnLy8sfP37EYrHNzc3V1dV4gwQCAUmSaCkgUnV6SiQSCYfDhmGsra0lEomHhwdCCB1hwuFwKBTa2tqKRqN/N0g8HocU0OYY469GUV3XY7FYPB5fWVlJJBJ3d3f5fB6KSKfTOzs7wWAwFArpuv5PgxiGoaoquBF9rStJLBaD2oPBYDwePz09zWazhULh8fExlUptb2/ruh6NRuHG1aQ6/wcLCwtgoFAB+GHdOvr7++12e19f3x/vDA0NTU1NTU9PT05OjoyMOByOgYEBp9Ppcrn+rIOjDsPDw+AL8LAEO4U++FcDQRhjeLqCbqIzoyAIsiyLolh3v9X3WZCBnhugx1fW/rNWUBw0F3QZOFtNPpnGZxBCtDGpkXzKRIGjBGMMAkqSBDM0+CAdrL+ATjpV0IOiMvLTLyv4F3TbFgq7PzMEAAAAAElFTkSuQmCC")
     WriteResource("lap-watch.png",
         "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAUCAIAAAD9Sa+4AAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAABWwSURBVFhHJZhnUBtmmoD5eztzd7u3NyleG2NACDUkeu9VvVeqa7Jpm3XsbHIpm8SxndheG2ywKEJIQl1IQoCoBhtwo5gOoogiBEIgCdE7fDfczTx/vn/vPN+P95nXo5Hk10L2b2Mgawk+yqQzsqQPFame1SRoCzdIg/U2kKCtbHQTFd5KRzyjwFSx7yviPBupQR3c6LcXk56zIp5zIhvJgUYSug4f0EQNec6KbOfGvMyMa+fGNJKD1KnQajJSR4HrqYgaGrKOhjLSEPV0ZD0d3sRCNzBOn7VUZA0NaaCjDHRULR1VS4E20PzbOJhmJsJI9KsjQ4xEv2dMZBMV3s4LrCdBa/DercyAJhpMn+7VQIEaCF5VuHNV2PPVRF8DEaYj"
         . "wjVkuIaOFuL8dFlh2sxgNRNp5GLq6LB6sl93XlgLy7+B6V/HhBkYMBXFT06EqKmwOg5alHxGkXa2Gn+hkeTbTPFvJECMGRf0qZ4eTSxUHRWuzrigJUJrGJhadpCBHaKkIMVYiCTDR0mAytIviBLOKFI9tTgfeZKngYJREwPK47x01CBxkp8Kj5YkQ3WUkBp6uDQNLoyDVKYiVFiMAotWYTEaSrCcgpbTAuS0ACUNraFhtPT/J0CG95fh/SuxfhVpvoI0n3IsREyEySkoFRmuJkFlWF8lAaIlIzRkfy0ZocD6GNnBKjykJPr90pj3qsnIehZGlQGRJJ0xUPw0uPManFcNBWakY7RklJyIkFKQ5WSEmBkopCPLSVApwVea7ilL+lCTcV5H9dfQ4AoaQkZFiv+PSnqAgompJMHkBKgG76PF+xrwPnUESDMF1kJHeiiwPmoSTJhyQUyASkjwMryfghsqYmDEdLSSFyamBpRjIQoaSscIrGag"
