@@ -2,9 +2,18 @@
 #SingleInstance Force
 try DllCall("User32\SetThreadDpiAwarenessContext","Ptr",-4,"Ptr")
 dataDir := EnvGet("LOCALAPPDATA") "\RobloxLuyen"
-DirCreate dataDir
-SetWorkingDir dataDir
-InstallResources()
+try {
+    DirCreate dataDir
+    SetWorkingDir dataDir
+    InstallResources()
+} catch OSError as problem {
+    if problem.Number != 5
+        throw problem
+    dataDir := A_ScriptDir "\OZD-data"
+    DirCreate dataDir
+    SetWorkingDir dataDir
+    InstallResources()
+}
 CoordMode "Mouse", "Client"
 CoordMode "Pixel", "Client"
 trainInterval := 55
@@ -279,6 +288,30 @@ FindPreset(asset, left, top, right, bottom, dx, dy, &x, &y) {
     x := px + dx, y := py + dy
     return true
 }
+; Anchor the close control to the completed player when X is obscured by hover.
+FinishedPlayerClose(&x,&y) {
+    if !GameRect(&sx,&sy,&w,&h)
+        return false
+    for scale in [Min(w/1919,h/1009), 1.0] {
+        pw := Max(8,Round(45*scale)), ph := Max(8,Round(36*scale))
+        if !ImageSearch(&ex,&ey,Round(w*.69),Round(h*.65),Round(w*.89),Round(h*.85),
+            "*42 *w" pw " *h" ph " lap-finished.png")
+            continue
+        if !PixelSearch(&ax,&ay,Round(w*.19),Round(h*.17),Round(w*.23),Round(h*.27),0xFFBC24,45)
+            continue
+        x := ex+Round(31*scale), y := ay+Round(15*scale)
+        ; The circle around X has light pixels on both sides.
+        radius := Round(14*scale), pad := Max(3,Round(4*scale))
+        for side in [-1,1] {
+            edge := x+side*radius
+            if !PixelSearch(&px,&py,edge-pad,y-pad,edge+pad,y+pad,0xCCCCCC,53)
+                break
+            if side = 1
+                return true
+        }
+    }
+    return false
+}
 AdFinished() {
     if device = "Laptop"
         return LaptopFinished()
@@ -424,20 +457,15 @@ PressGame(x,y,mode) {
         if mode = "train" {
             if waiting != "" || !running || !modes["train"] || !WinActive(hwnd)
                 return false
-            SetMouseDelay -1
         }
+        SendMode "Event"
+        SetMouseDelay -1
+        offset := mode = "train" ? 2 : 8
+        MouseMove x-offset,y+1,0
+        Sleep mode = "train" ? 1 : 65
+        if !running || !modes[mode] || !WinActive(hwnd)
+            return false
         MouseMove x,y,0
-        if mode = "rebirth" || mode = "ad" {
-            Sleep 35
-            if !running || !WinActive("ahk_id " hwnd)
-                return false
-            SendMode "Event"
-            MouseMove 4,1,0,"R"
-            Sleep 35
-            if !running || !WinActive("ahk_id " hwnd)
-                return false
-            MouseMove -4,-1,0,"R"
-        }
         if mode != "train"
             Sleep mode = "ad" ? 150 : 75
         Critical "On"
@@ -517,7 +545,7 @@ Tick() {
         return
     if !modes["ad"]
         return
-    if Locate("done",&x,&y) && AdFinished() {
+    if (Locate("done",&x,&y) && AdFinished()) || FinishedPlayerClose(&x,&y) {
         ClickAction("closing","ad",x,y)
         return
     }
@@ -593,8 +621,12 @@ HandleAd() {
     if A_TickCount - lastAction < 1000
         return
     if Locate("done",&x,&y) {
-        if AdFinished()
+        if waiting = "closing" || AdFinished() || FinishedPlayerClose(&x,&y)
             ClickAction("closing","ad",x,y)
+        return
+    }
+    if FinishedPlayerClose(&x,&y) {
+        ClickAction("closing","ad",x,y)
         return
     }
     if modes["rebirth"] && BeginRebirth()
