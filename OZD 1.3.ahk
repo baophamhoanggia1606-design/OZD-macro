@@ -288,59 +288,13 @@ FindPreset(asset, left, top, right, bottom, dx, dy, &x, &y) {
     x := px + dx, y := py + dy
     return true
 }
-; Anchor the close control to the completed player when X is obscured by hover.
-FinishedPlayerClose(&x,&y) {
-    if !GameRect(&sx,&sy,&w,&h)
+OriginalAdFinished() {
+    if !FindPreset("playAd",0.65,0.64,0.95,0.90,9,9,&px,&py)
         return false
-    for scale in [Min(w/1919,h/1009), 1.0] {
-        pw := Max(8,Round(45*scale)), ph := Max(8,Round(36*scale))
-        if !ImageSearch(&ex,&ey,Round(w*.69),Round(h*.65),Round(w*.89),Round(h*.85),
-            "*42 *w" pw " *h" ph " lap-finished.png")
-            continue
-        if !PixelSearch(&ax,&ay,Round(w*.19),Round(h*.17),Round(w*.23),Round(h*.27),0xFFBC24,45)
-            continue
-        x := ex+Round(31*scale), y := ay+Round(15*scale)
-        ; The circle around X has light pixels on both sides.
-        radius := Round(14*scale), pad := Max(3,Round(4*scale))
-        for side in [-1,1] {
-            edge := x+side*radius
-            if !PixelSearch(&px,&py,edge-pad,y-pad,edge+pad,y+pad,0xCCCCCC,53)
-                break
-            if side = 1
-                return true
-        }
-    }
-    return false
+    return ImageSearch(&x,&y,px-80,py+12,px,py+36,"*18 endDot.png")
 }
 AdFinished() {
-    if device = "Laptop"
-        return LaptopFinished()
-    if !GameRect(&sx,&sy,&w,&h)
-        return false
-    ownPlay := FileExist("endPlay.png") && IniRead("positions.ini","endPlay","x","") != ""
-    ownMark := FileExist("endMark.png") && IniRead("positions.ini","endMark","x","") != ""
-    if ownPlay
-        ownPlay := MatchSaved("endPlay",&px,&py)
-    if ownMark
-        ownMark := MatchSaved("endMark",&mx,&my)
-    if ownPlay && ownMark
-        return true
-    for scale in [Min(w/2558,h/1410),1.0] {
-        if !ownPlay {
-            pw := Max(5,Round(18*scale)), ph := Max(5,Round(19*scale))
-            if !ImageSearch(&ix,&iy,Floor(.52*w),Floor(.51*h),w-1,h-1,
-                "*34 *w" pw " *h" ph " playAd.png")
-                continue
-            px := ix+pw//2, py := iy+ph//2
-        }
-        if ownMark
-            return true
-        dw := Max(4,Round(10*scale)), dh := Max(4,Round(9*scale))
-        if ImageSearch(&mx,&my,Max(0,px-Round(85*scale)),py+Round(10*scale),
-            Min(w-1,px+dw),Min(h-1,py+Round(40*scale)),"*30 *w" dw " *h" dh " endDot.png")
-            return true
-    }
-    return false
+    return OriginalAdFinished() || (device = "Laptop" && LaptopFinished())
 }
 Locate(name,&cx,&cy) {
     if (name != "rebirth" || IniRead("positions.ini","rebirth","location","entry") = "entry") && MatchSaved(name,&cx,&cy)
@@ -545,7 +499,7 @@ Tick() {
         return
     if !modes["ad"]
         return
-    if (Locate("done",&x,&y) && AdFinished()) || FinishedPlayerClose(&x,&y) {
+    if Locate("done",&x,&y) && AdFinished() {
         ClickAction("closing","ad",x,y)
         return
     }
@@ -618,25 +572,25 @@ AdUnavailable() {
 }
 
 HandleAd() {
-    if A_TickCount - lastAction < 1000
+    elapsed := A_TickCount - lastAction
+    opening := waiting = "adReady"
+    if elapsed < (opening ? 1000 : 1200)
         return
     if Locate("done",&x,&y) {
-        if waiting = "closing" || AdFinished() || FinishedPlayerClose(&x,&y)
+        if waiting = "closing" || AdFinished()
             ClickAction("closing","ad",x,y)
-        return
-    }
-    if FinishedPlayerClose(&x,&y) {
-        ClickAction("closing","ad",x,y)
         return
     }
     if modes["rebirth"] && BeginRebirth()
         return
     unavailable := AdUnavailable()
     if !unavailable && Locate("ad",&x,&y) {
-        ClickAction("ad","ad",x,y)
+        ; Give Roblox time to open its player before retrying WATCH AD.
+        if opening || elapsed >= 8000
+            ClickAction("ad","ad",x,y)
         return
     }
-    if unavailable || TrainingVisible(&x,&y) || Locate("rebirth",&x,&y) {
+    if unavailable || TrainingVisible(&tx,&ty) || Locate("rebirth",&rx,&ry) {
         if running && waiting != ""
             SetPhase("","Đang chạy")
     }
