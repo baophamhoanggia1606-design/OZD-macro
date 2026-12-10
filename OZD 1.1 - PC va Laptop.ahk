@@ -152,12 +152,14 @@ StartGame(*) {
         locked["rebirth"] := A_TickCount
     running := true
     status.Text := "Đang chạy"
-    SetTimer Monitor, trainInterval
+    SetTimer TrainPulse, trainInterval, 1
+    SetTimer Monitor, 600
 }
 StopGame(*) {
     global running
     ToolTip()
     running := false
+    SetTimer TrainPulse, 0
     SetTimer Monitor, 0
     status.Text := "Đã tạm dừng"
 }
@@ -461,6 +463,17 @@ ReadRebirthStep(&x,&y,&seen) {
     }
     return false
 }
+TrainPulse() {
+    if !running || waiting != "" || !modes["train"] || !WinActive("ahk_exe RobloxPlayerBeta.exe")
+        return
+    try {
+        if TrainingVisible(&x,&y)
+            PressGame(x,y,"train")
+    } catch Error as problem {
+        StopGame()
+        status.Text := "Tạm dừng · " problem.Message
+    }
+}
 Monitor() {
     if !running
         return
@@ -470,7 +483,8 @@ Monitor() {
             status.Text := "Tạm dừng · Quay lại Roblox rồi nhấn F1."
             return
         }
-        Tick()
+        if modes["rebirth"] || modes["ad"]
+            Tick()
     } catch Error as problem {
         StopGame()
         status.Text := "Tạm dừng · " problem.Message
@@ -543,10 +557,12 @@ Tick() {
             found := Locate(name,&x,&y)
         if found && running && WinActive("ahk_exe RobloxPlayerBeta.exe") {
             if !locked.Has(name) || (name = "ad" && A_TickCount - locked[name] >= 8000) {
-                if !PressGame(x,y,name)
-                    return
-                locked[name] := A_TickCount
                 waiting := name = "ad" ? "ad" : "birthModal"
+                if !PressGame(x,y,name) {
+                    waiting := ""
+                    return
+                }
+                locked[name] := A_TickCount
                 if name = "ad"
                     status.Text := "Đã bấm WATCH AD · Đang chờ video."
                 return
@@ -555,8 +571,7 @@ Tick() {
             locked.Delete(name)
     }
 
-    if running && waiting = "" && modes["train"] && TrainingVisible(&tx,&ty)
-        PressGame(tx,ty,"train")
+
 }
 InstallResources() {
     WriteResource("lap-watch.png",
